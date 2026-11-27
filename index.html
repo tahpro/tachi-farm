@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TACHI FARM v2.33 - Quản Lý Nông Trại</title>
+<title>TACHI FARM v2.34 - Quản Lý Nông Trại</title>
 <style>
   :root{
     --green:#1f7a3d; --green-dark:#145c2b; --green-light:#e8f5ec;
@@ -91,7 +91,7 @@
 <body>
 <header>
   <span class="brand"><button id="menuBtn" onclick="toggleNav()" aria-label="Mở menu điều hướng">☰</button><h1>🌱 TACHI FARM</h1></span>
-  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.33 (19/11/2026)</span></span>
+  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.34 (27/11/2026)</span></span>
 </header>
 <div id="weatherBar" style="display:none;background:#dff0e4;border-bottom:1px solid var(--border);padding:8px 14px;font-size:13.5px;color:var(--green-dark)"></div>
 <div class="layout">
@@ -306,7 +306,7 @@ const MODULES = {
 /* ===== Giao diện & điều hướng ===== */
 const cache = { zones: [], crops: [], plantings: [], seasons: [], tasks: [], inventory: [], finances: [], care_logs: [], periods: [], stock_ins: [], photos: [], special_trees: [], harvests: [], stock_checks: [], workers: [], work_logs: [], worker_payments: [], notes: [] };
 let currentView = "dashboard";
-const APP_VERSION = "v2.33 (19/11/2026)";
+const APP_VERSION = "v2.34 (27/11/2026)";
 let editing = null; // {store, id}
 
 const VIEWS = [
@@ -1317,11 +1317,16 @@ async function deleteStockIn(id) {
   render();
 }
 
-/* ===== Ghi chú tự do (v2.24): sổ tay ghi nhanh, đồng bộ như mọi dữ liệu khác ===== */
+/* ===== Ghi chú tự do (v2.24; ảnh đính kèm + bảng từ v2.34): sổ tay ghi nhanh, đồng bộ như mọi dữ liệu khác ===== */
 let noteEditingId = null;
 let noteFormOpen = false;
 let noteQuery = "";
 const noteExpanded = new Set();
+let noteDraft = { title: "", content: "" };
+let notePendingPhotos = []; // dataURL ảnh đính kèm mới chụp/chọn, chưa lưu
+let notePendingTables = []; // bảng đang sửa: [{ rows: [[{ text, photo }, ...], ...] }]
+let notePhotosToDelete = new Set(); // id ảnh cũ bị gỡ trong lần sửa này, xóa thật khi bấm Lưu
+let noteCellTarget = null; // { ti, ri, ci } ô bảng đang chờ chọn ảnh
 function fmtDateTime(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -1329,28 +1334,53 @@ function fmtDateTime(iso) {
   const p = n => String(n).padStart(2, "0");
   return p(d.getHours()) + ":" + p(d.getMinutes()) + " " + p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear();
 }
+function noteCellText(c) { return typeof c === "string" ? c : ((c && c.text) || ""); }
+function noteTablesText(n) {
+  if (!n || !Array.isArray(n.tables)) return "";
+  return n.tables.flatMap(t => (t.rows || []).flatMap(r => r.map(c => noteCellText(c)))).join(" ");
+}
 function noteTitle(n) {
   if (n && n.title && n.title.trim()) return n.title.trim();
   const first = String((n && n.content) || "").split("\n").map(s => s.trim()).find(s => s);
-  return first ? (first.length > 70 ? first.slice(0, 70) + "…" : first) : "(Ghi chú trống)";
+  if (first) return first.length > 70 ? first.slice(0, 70) + "…" : first;
+  const cellText = noteTablesText(n).trim().split(/\s+/).slice(0, 8).join(" ");
+  return cellText || "(Ghi chú trống)";
+}
+function noteAttachedPhotos(id) { return cache.photos.filter(p => p.link_type === "notes" && p.link_id === id && p.tag === "Ảnh ghi chú" && p.image); }
+function noteCellPhotoHTML(cell) {
+  if (!cell || !cell.photo) return "";
+  let src = "";
+  if (String(cell.photo).startsWith("data:")) src = cell.photo;
+  else { const ph = cache.photos.find(p => p.id === cell.photo); if (ph && ph.image) src = ph.image; }
+  return src ? `<a href="${src}" target="_blank"><img src="${src}" style="max-width:140px;border-radius:6px;display:block;margin-bottom:4px" loading="lazy"></a>` : `<span class="note">[ảnh đang đồng bộ]</span>`;
+}
+function noteTableHTML(tables) {
+  if (!Array.isArray(tables) || !tables.length) return "";
+  return tables.map(t => `<div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;width:100%">
+    ${(t.rows || []).map(r => `<tr>${r.map(c => `<td style="border:1px solid var(--border);padding:6px;vertical-align:top">${noteCellPhotoHTML(c)}${noteCellText(c) ? `<div style="white-space:pre-wrap">${esc(noteCellText(c))}</div>` : ""}</td>`).join("")}</tr>`).join("")}
+  </table></div>`).join("");
 }
 function notesListHTML() {
   const q = searchKey(noteQuery);
   const rows = [...cache.notes]
     .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))
-    .filter(n => !q || searchKey((n.title || "") + " " + (n.content || "")).includes(q));
+    .filter(n => !q || searchKey((n.title || "") + " " + (n.content || "") + " " + noteTablesText(n)).includes(q));
   if (!cache.notes.length) return `<div class="card"><p class="note">Chưa có ghi chú nào. Bấm "+ Thêm ghi chú" để viết ghi chú đầu tiên.</p></div>`;
   if (!rows.length) return `<div class="card"><p class="note">Không tìm thấy ghi chú nào khớp với từ khóa.</p></div>`;
   return rows.map(n => {
     const full = String(n.content || "");
     const expanded = noteExpanded.has(n.id);
     const body = expanded || full.length <= 400 ? full : full.slice(0, 400) + "…";
+    const attached = noteAttachedPhotos(n.id);
+    const thumbs = attached.slice(0, 6).map(ph => `<a href="${ph.image}" target="_blank"><img src="${ph.image}" style="width:88px;height:88px;object-fit:cover;border-radius:8px" loading="lazy"></a>`).join("");
     return `<div class="card">
       <div style="display:flex; justify-content:space-between; gap:10px; align-items:baseline">
         <b style="font-size:16px">${esc(noteTitle(n))}</b>
         <span class="note" style="white-space:nowrap">${fmtDateTime(n.updated_at)}</span>
       </div>
       ${body ? `<div style="white-space:pre-wrap; margin-top:6px">${esc(body)}</div>` : ""}
+      ${noteTableHTML(n.tables)}
+      ${thumbs ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${thumbs}</div>${attached.length > 6 ? `<p class="note" style="margin-top:4px">+ ${attached.length - 6} ảnh nữa</p>` : ""}` : ""}
       <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap">
         ${full.length > 400 ? `<button class="btn small secondary" onclick="toggleNoteExpand('${n.id}')">${expanded ? "Thu gọn" : "Xem thêm"}</button>` : ""}
         <button class="btn small secondary" onclick="openNoteForm('${n.id}')">Sửa</button>
@@ -1361,38 +1391,121 @@ function notesListHTML() {
 }
 function refreshNotesList() { const el = document.getElementById("notesList"); if (el) el.innerHTML = notesListHTML(); }
 function toggleNoteExpand(id) { if (noteExpanded.has(id)) noteExpanded.delete(id); else noteExpanded.add(id); refreshNotesList(); }
+function noteSyncDraft() {
+  const t = document.getElementById("noteTitle"); if (t) noteDraft.title = t.value;
+  const c = document.getElementById("noteContent"); if (c) noteDraft.content = c.value;
+}
+function noteCellEditorHTML(ti, ri, ci, cell) {
+  const hasImg = cell && cell.photo;
+  let img = "";
+  if (hasImg) {
+    let src = "";
+    if (String(cell.photo).startsWith("data:")) src = cell.photo;
+    else { const ph = cache.photos.find(p => p.id === cell.photo); if (ph && ph.image) src = ph.image; }
+    if (src) img = `<img src="${src}" style="max-width:110px;border-radius:6px;display:block;margin-bottom:4px">`;
+  }
+  return `<td style="border:1px solid var(--border);padding:6px;vertical-align:top;min-width:110px">
+    ${img}
+    <input type="text" value="${esc(noteCellText(cell))}" placeholder="Nội dung ô..." style="width:100%;margin-bottom:4px" oninput="notePendingTables[${ti}].rows[${ri}][${ci}].text = this.value">
+    <div style="display:flex;gap:4px"><button class="btn small secondary" onclick="notePickCellPhoto(${ti}, ${ri}, ${ci})">🖼️ Ảnh</button>${hasImg ? `<button class="btn small danger" onclick="noteRemoveCellPhoto(${ti}, ${ri}, ${ci})">✕</button>` : ""}</div>
+  </td>`;
+}
+function noteTablesEditorHTML() {
+  if (!notePendingTables.length) return `<p class="note">Chưa có bảng nào. Bấm "+ Chèn bảng" để thêm 1 bảng trình bày gọn (VD: tên phân thuốc, thành phần, liều dùng...).</p>`;
+  return notePendingTables.map((t, ti) => `<div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;width:100%">
+    ${(t.rows || []).map((r, ri) => `<tr>${r.map((c, ci) => noteCellEditorHTML(ti, ri, ci, c)).join("")}</tr>`).join("")}
+  </table>
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+    <button class="btn small secondary" onclick="noteTableAddRow(${ti})">+ Thêm hàng</button>
+    <button class="btn small secondary" onclick="noteTableAddCol(${ti})">+ Thêm cột</button>
+    <button class="btn small secondary" onclick="noteTableDelRow(${ti})">- Bớt hàng cuối</button>
+    <button class="btn small secondary" onclick="noteTableDelCol(${ti})">- Bớt cột cuối</button>
+    <button class="btn small danger" onclick="noteDeleteTable(${ti})">🗑 Xóa bảng này</button>
+  </div></div>`).join("");
+}
 function renderNotesForm() {
   const wrap = document.getElementById("noteFormWrap"); if (!wrap) return;
   if (!noteFormOpen) { wrap.innerHTML = ""; return; }
   const rec = noteEditingId ? cache.notes.find(n => n.id === noteEditingId) : null;
+  const existing = rec ? noteAttachedPhotos(rec.id).filter(ph => !notePhotosToDelete.has(ph.id)) : [];
   wrap.innerHTML = `<div style="margin-top:12px; border-top:1px solid var(--border); padding-top:12px">
-    <div class="field"><label>Tiêu đề (có thể bỏ trống)</label><input id="noteTitle" type="text" placeholder="VD: Việc cần nhớ tuần này" value="${esc(rec ? rec.title || "" : "")}"></div>
-    <div class="field"><label>Nội dung</label><textarea id="noteContent" rows="8" placeholder="Viết ghi chú ở đây...">${esc(rec ? rec.content || "" : "")}</textarea></div>
+    <div class="field"><label>Tiêu đề (có thể bỏ trống)</label><input id="noteTitle" type="text" placeholder="VD: Việc cần nhớ tuần này" value="${esc(noteDraft.title)}" oninput="noteDraft.title = this.value"></div>
+    <div class="field"><label>Nội dung</label><textarea id="noteContent" rows="8" placeholder="Viết ghi chú ở đây..." oninput="noteDraft.content = this.value">${esc(noteDraft.content)}</textarea></div>
+    <div class="field"><label>Ảnh đính kèm (chọn nhiều ảnh 1 lúc được - VD: chụp nhãn các loại phân thuốc)</label>
+      <input type="file" accept="image/*" multiple style="display:block" onchange="handleNotePhotoFiles(this)">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        ${existing.map(ph => `<div style="position:relative"><img src="${ph.image}" style="width:88px;height:88px;object-fit:cover;border-radius:8px"><button class="btn small danger" style="position:absolute;top:2px;right:2px;padding:2px 7px" onclick="noteRemoveAttachedPhoto('${ph.id}')">✕</button></div>`).join("")}
+        ${notePendingPhotos.map((src, i) => `<div style="position:relative"><img src="${src}" style="width:88px;height:88px;object-fit:cover;border-radius:8px"><button class="btn small danger" style="position:absolute;top:2px;right:2px;padding:2px 7px" onclick="noteRemovePendingPhoto(${i})">✕</button></div>`).join("")}
+      </div>
+      <p class="note">Ảnh tự nén gọn rồi mới lưu, giống ảnh cây trồng và ảnh nhãn vật tư.</p></div>
+    <div class="field"><label>Bảng trình bày</label>
+      <input id="noteCellFile" type="file" accept="image/*" style="display:none" onchange="handleNoteCellFile(this)">
+      ${noteTablesEditorHTML()}
+      <div style="margin-top:8px"><button class="btn small secondary" onclick="noteAddTable()">+ 📊 Chèn bảng</button></div></div>
     <div style="display:flex; gap:8px">
       <button class="btn" onclick="saveNote()">💾 Lưu ghi chú</button>
       <button class="btn secondary" onclick="closeNoteForm()">Hủy</button>
     </div>
   </div>`;
 }
+function noteAddTable() { noteSyncDraft(); notePendingTables.push({ rows: [[{ text: "", photo: "" }, { text: "", photo: "" }], [{ text: "", photo: "" }, { text: "", photo: "" }]] }); renderNotesForm(); }
+function noteTableAddRow(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (!t) return; const cols = (t.rows[0] || []).length || 2; t.rows.push(Array.from({ length: cols }, () => ({ text: "", photo: "" }))); renderNotesForm(); }
+function noteTableAddCol(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (!t) return; t.rows.forEach(r => r.push({ text: "", photo: "" })); renderNotesForm(); }
+function noteTableDelRow(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (t && t.rows.length > 1) t.rows.pop(); renderNotesForm(); }
+function noteTableDelCol(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (t && (t.rows[0] || []).length > 1) t.rows.forEach(r => r.pop()); renderNotesForm(); }
+function noteDeleteTable(ti) { noteSyncDraft(); if (!confirm("Xóa bảng này khỏi ghi chú?")) return; notePendingTables.splice(ti, 1); renderNotesForm(); }
+function notePickCellPhoto(ti, ri, ci) { noteSyncDraft(); noteCellTarget = { ti, ri, ci }; const f = document.getElementById("noteCellFile"); if (f) f.click(); }
+async function handleNoteCellFile(input) {
+  const f = input.files && input.files[0]; if (!f || !noteCellTarget) return;
+  try { const data = await compressImageFile(f); const { ti, ri, ci } = noteCellTarget; notePendingTables[ti].rows[ri][ci].photo = data; } catch { alert("Không đọc được file ảnh này."); }
+  input.value = ""; noteCellTarget = null; renderNotesForm();
+}
+function noteRemoveCellPhoto(ti, ri, ci) { noteSyncDraft(); const cell = notePendingTables[ti] && notePendingTables[ti].rows[ri] && notePendingTables[ti].rows[ri][ci]; if (!cell) return; if (cell.photo && !String(cell.photo).startsWith("data:")) notePhotosToDelete.add(cell.photo); cell.photo = ""; renderNotesForm(); }
+async function handleNotePhotoFiles(input) {
+  const files = [...(input.files || [])]; if (!files.length) return;
+  for (const f of files) { try { notePendingPhotos.push(await compressImageFile(f)); } catch { alert("Không đọc được 1 file ảnh, đã bỏ qua ảnh đó."); } }
+  input.value = ""; noteSyncDraft(); renderNotesForm();
+}
+function noteRemovePendingPhoto(i) { noteSyncDraft(); notePendingPhotos.splice(i, 1); renderNotesForm(); }
+function noteRemoveAttachedPhoto(id) { noteSyncDraft(); notePhotosToDelete.add(id); renderNotesForm(); }
 function openNoteForm(id) {
   noteEditingId = id || null;
   noteFormOpen = true;
+  const rec = noteEditingId ? cache.notes.find(n => n.id === noteEditingId) : null;
+  noteDraft = { title: rec ? rec.title || "" : "", content: rec ? rec.content || "" : "" };
+  notePendingPhotos = [];
+  notePendingTables = JSON.parse(JSON.stringify((rec && rec.tables) || []));
+  notePhotosToDelete = new Set();
+  noteCellTarget = null;
   renderNotesForm();
   const t = document.getElementById("noteTitle"); if (t) t.focus();
 }
-function closeNoteForm() { noteFormOpen = false; noteEditingId = null; renderNotesForm(); }
+function closeNoteForm() { noteFormOpen = false; noteEditingId = null; notePendingPhotos = []; notePendingTables = []; notePhotosToDelete = new Set(); noteCellTarget = null; renderNotesForm(); }
 async function saveNote() {
   const titleEl = document.getElementById("noteTitle");
   const contentEl = document.getElementById("noteContent");
-  if (!titleEl || !contentEl) return;
-  const title = titleEl.value.trim();
-  const content = contentEl.value.trim();
-  if (!title && !content) { alert("Hãy nhập tiêu đề hoặc nội dung cho ghi chú."); return; }
+  const title = (titleEl ? titleEl.value : noteDraft.title).trim();
+  const content = (contentEl ? contentEl.value : noteDraft.content).trim();
+  const tables = JSON.parse(JSON.stringify(notePendingTables || []));
+  const hasTableContent = tables.some(t => (t.rows || []).some(r => r.some(c => (noteCellText(c) || "").trim() || (c && c.photo))));
   const old = noteEditingId ? cache.notes.find(n => n.id === noteEditingId) : null;
+  const existingCount = old ? noteAttachedPhotos(old.id).filter(ph => !notePhotosToDelete.has(ph.id)).length : 0;
+  if (!title && !content && !hasTableContent && !notePendingPhotos.length && !existingCount) { alert("Hãy nhập tiêu đề, nội dung, bảng hoặc đính kèm ảnh cho ghi chú."); return; }
   const rec = old ? { ...old } : {};
-  rec.title = title; rec.content = content;
-  await FarmDB.put("notes", rec);
+  rec.title = title; rec.content = content; rec.tables = tables;
+  const saved = await FarmDB.put("notes", rec);
+  for (const src of notePendingPhotos) await FarmDB.put("photos", { link_type: "notes", link_id: saved.id, date: todayStr(), tag: "Ảnh ghi chú", note: "", image: src });
+  let cellPhotosSaved = false;
+  for (const t of tables) for (const r of (t.rows || [])) for (const c of r) {
+    if (c.photo && String(c.photo).startsWith("data:")) {
+      const ph = await FarmDB.put("photos", { link_type: "notes", link_id: saved.id, date: todayStr(), tag: "Ảnh trong bảng", note: "", image: c.photo });
+      c.photo = ph.id; cellPhotosSaved = true;
+    }
+  }
+  if (cellPhotosSaved) await FarmDB.put("notes", { ...saved, tables });
+  for (const pid of notePhotosToDelete) await FarmDB.remove("photos", pid);
   noteFormOpen = false; noteEditingId = null;
+  notePendingPhotos = []; notePendingTables = []; notePhotosToDelete = new Set(); noteCellTarget = null;
   render();
 }
 async function deleteNote(id) {
@@ -1400,6 +1513,7 @@ async function deleteNote(id) {
   if (!confirm("Xóa ghi chú \"" + noteTitle(n || {}) + "\"?")) return;
   if (noteEditingId === id) { noteFormOpen = false; noteEditingId = null; }
   noteExpanded.delete(id);
+  for (const ph of cache.photos.filter(p => p.link_type === "notes" && p.link_id === id)) await FarmDB.remove("photos", ph.id);
   await FarmDB.remove("notes", id);
   render();
 }
@@ -1407,7 +1521,7 @@ function renderNotes() {
   $app.innerHTML = `
   <div class="card">
     <h2>📝 Ghi chú</h2>
-    <p class="note">Sổ tay ghi nhanh của vườn: việc cần nhớ, số điện thoại đại lý, kinh nghiệm xử lý cây... Ghi chú tự đồng bộ giữa điện thoại và máy tính như mọi dữ liệu khác.</p>
+    <p class="note">Sổ tay ghi nhanh của vườn: việc cần nhớ, số điện thoại đại lý, kinh nghiệm xử lý cây... Mỗi ghi chú đính kèm được nhiều ảnh (VD: nhãn các loại phân thuốc) và chèn được bảng trình bày, ô trong bảng cũng gắn được ảnh. Ghi chú tự đồng bộ giữa điện thoại và máy tính như mọi dữ liệu khác.</p>
     <div class="field"><input id="noteSearch" type="text" placeholder="Tìm trong ghi chú..." value="${esc(noteQuery)}" oninput="noteQuery = this.value; refreshNotesList()"></div>
     <button class="btn" onclick="openNoteForm()">+ Thêm ghi chú</button>
     <div id="noteFormWrap"></div>
@@ -2556,7 +2670,7 @@ const REMOTE_COLS = {
   photos: ["link_type", "link_id", "date", "tag", "note", "image", "image_path"],
   seasons: ["name", "notes"],
   tasks: ["title", "notes"],
-  notes: ["title", "content"]
+  notes: ["title", "content", "tables"]
 };
 const REMOTE_RENAME = { stock_ins: { price: "unit_price", notes: "note" } };
 function toRemote(store, rec) {

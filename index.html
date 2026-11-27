@@ -40,6 +40,8 @@
   .stat .label{font-size:13px; color:var(--muted); margin-top:4px;}
   .stat.warn .num{color:var(--warn);}
   .card{background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:16px; margin-bottom:14px;}
+  .col-grip{position:absolute; top:0; bottom:0; right:0; width:9px; cursor:col-resize; touch-action:none; background:rgba(0,0,0,0.06); border-right:2px solid rgba(0,0,0,0.12);}
+  .col-grip:hover{background:rgba(46,125,50,0.25); border-right-color:var(--green-dark);}
   .card h2{font-size:16px; margin-bottom:10px;}
   .toolbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;}
   .toolbar h2{font-size:18px;}
@@ -1354,11 +1356,17 @@ function noteCellPhotoHTML(cell) {
   else { const ph = cache.photos.find(p => p.id === cell.photo); if (ph && ph.image) src = ph.image; }
   return src ? `<a href="${src}" target="_blank"><img src="${src}" style="max-width:140px;border-radius:6px;display:block;margin-bottom:4px" loading="lazy"></a>` : `<span class="note">[ảnh đang đồng bộ]</span>`;
 }
+function noteTableWidths(t) {
+  const cols = (t.rows && t.rows[0]) ? t.rows[0].length : 0;
+  if (!Array.isArray(t.widths) || t.widths.length !== cols) t.widths = Array.from({ length: cols }, (_, i) => (Array.isArray(t.widths) && typeof t.widths[i] === "number" ? t.widths[i] : 160));
+  return t.widths;
+}
 function noteTableHTML(tables) {
   if (!Array.isArray(tables) || !tables.length) return "";
-  return tables.map(t => `<div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;width:100%">
+  return tables.map(t => { const widths = noteTableWidths(t); return `<div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;width:100%;table-layout:fixed">
+    <colgroup>${widths.map(w => `<col style="width:${w}px">`).join("")}</colgroup>
     ${(t.rows || []).map(r => `<tr>${r.map(c => `<td style="border:1px solid var(--border);padding:6px;vertical-align:top">${noteCellPhotoHTML(c)}${noteCellText(c) ? `<div style="white-space:pre-wrap">${esc(noteCellText(c))}</div>` : ""}</td>`).join("")}</tr>`).join("")}
-  </table></div>`).join("");
+  </table></div>`; }).join("");
 }
 function notesListHTML() {
   const q = searchKey(noteQuery);
@@ -1404,15 +1412,17 @@ function noteCellEditorHTML(ti, ri, ci, cell) {
     else { const ph = cache.photos.find(p => p.id === cell.photo); if (ph && ph.image) src = ph.image; }
     if (src) img = `<img src="${src}" style="max-width:110px;border-radius:6px;display:block;margin-bottom:4px">`;
   }
-  return `<td style="border:1px solid var(--border);padding:6px;vertical-align:top;min-width:110px">
+  return `<td style="border:1px solid var(--border);padding:6px;vertical-align:top;min-width:60px;position:relative">
     ${img}
-    <input type="text" value="${esc(noteCellText(cell))}" placeholder="Nội dung ô..." style="width:100%;margin-bottom:4px" oninput="notePendingTables[${ti}].rows[${ri}][${ci}].text = this.value">
+    <textarea rows="2" placeholder="Nội dung ô... (Enter để xuống dòng trong ô)" style="width:100%;margin-bottom:4px;resize:vertical" oninput="notePendingTables[${ti}].rows[${ri}][${ci}].text = this.value">${esc(noteCellText(cell))}</textarea>
     <div style="display:flex;gap:4px"><button class="btn small secondary" onclick="notePickCellPhoto(${ti}, ${ri}, ${ci})">🖼️ Ảnh</button>${hasImg ? `<button class="btn small danger" onclick="noteRemoveCellPhoto(${ti}, ${ri}, ${ci})">✕</button>` : ""}</div>
+    ${ri === 0 ? `<div class="col-grip" title="Kéo để đổi độ rộng cột" onpointerdown="noteColResizeStart(event, ${ti}, ${ci})"></div>` : ""}
   </td>`;
 }
 function noteTablesEditorHTML() {
   if (!notePendingTables.length) return `<p class="note">Chưa có bảng nào. Bấm "+ Chèn bảng" để thêm 1 bảng trình bày gọn (VD: tên phân thuốc, thành phần, liều dùng...).</p>`;
-  return notePendingTables.map((t, ti) => `<div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;width:100%">
+  return notePendingTables.map((t, ti) => { const widths = noteTableWidths(t); return `<div style="overflow-x:auto;margin-top:8px"><table id="noteTableEd-${ti}" style="border-collapse:collapse;width:100%;table-layout:fixed">
+    <colgroup>${widths.map(w => `<col style="width:${w}px">`).join("")}</colgroup>
     ${(t.rows || []).map((r, ri) => `<tr>${r.map((c, ci) => noteCellEditorHTML(ti, ri, ci, c)).join("")}</tr>`).join("")}
   </table>
   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
@@ -1421,7 +1431,7 @@ function noteTablesEditorHTML() {
     <button class="btn small secondary" onclick="noteTableDelRow(${ti})">- Bớt hàng cuối</button>
     <button class="btn small secondary" onclick="noteTableDelCol(${ti})">- Bớt cột cuối</button>
     <button class="btn small danger" onclick="noteDeleteTable(${ti})">🗑 Xóa bảng này</button>
-  </div></div>`).join("");
+  </div></div>`; }).join("");
 }
 function renderNotesForm() {
   const wrap = document.getElementById("noteFormWrap"); if (!wrap) return;
@@ -1448,12 +1458,31 @@ function renderNotesForm() {
     </div>
   </div>`;
 }
-function noteAddTable() { noteSyncDraft(); notePendingTables.push({ rows: [[{ text: "", photo: "" }, { text: "", photo: "" }], [{ text: "", photo: "" }, { text: "", photo: "" }]] }); renderNotesForm(); }
+function noteAddTable() { noteSyncDraft(); notePendingTables.push({ widths: [160, 160], rows: [[{ text: "", photo: "" }, { text: "", photo: "" }], [{ text: "", photo: "" }, { text: "", photo: "" }]] }); renderNotesForm(); }
 function noteTableAddRow(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (!t) return; const cols = (t.rows[0] || []).length || 2; t.rows.push(Array.from({ length: cols }, () => ({ text: "", photo: "" }))); renderNotesForm(); }
-function noteTableAddCol(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (!t) return; t.rows.forEach(r => r.push({ text: "", photo: "" })); renderNotesForm(); }
+function noteTableAddCol(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (!t) return; t.rows.forEach(r => r.push({ text: "", photo: "" })); noteTableWidths(t).push(160); renderNotesForm(); }
 function noteTableDelRow(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (t && t.rows.length > 1) t.rows.pop(); renderNotesForm(); }
-function noteTableDelCol(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (t && (t.rows[0] || []).length > 1) t.rows.forEach(r => r.pop()); renderNotesForm(); }
+function noteTableDelCol(ti) { noteSyncDraft(); const t = notePendingTables[ti]; if (t && (t.rows[0] || []).length > 1) { t.rows.forEach(r => r.pop()); noteTableWidths(t).pop(); } renderNotesForm(); }
 function noteDeleteTable(ti) { noteSyncDraft(); if (!confirm("Xóa bảng này khỏi ghi chú?")) return; notePendingTables.splice(ti, 1); renderNotesForm(); }
+let noteColResize = null;
+function noteColResizeStart(e, ti, ci) {
+  if (e && e.preventDefault) e.preventDefault();
+  const t = notePendingTables[ti]; if (!t) return;
+  const widths = noteTableWidths(t);
+  noteColResize = { ti, ci, startX: e.clientX, startW: widths[ci] || 160 };
+  document.addEventListener("pointermove", noteColResizeMove);
+  document.addEventListener("pointerup", noteColResizeEnd, { once: true });
+}
+function noteColResizeMove(e) {
+  if (!noteColResize) return;
+  const t = notePendingTables[noteColResize.ti]; if (!t) return;
+  const w = Math.max(60, Math.min(600, noteColResize.startW + (e.clientX - noteColResize.startX)));
+  noteTableWidths(t)[noteColResize.ci] = w;
+  const tbl = document.getElementById("noteTableEd-" + noteColResize.ti);
+  const col = tbl && tbl.querySelectorAll("col")[noteColResize.ci];
+  if (col) col.style.width = w + "px";
+}
+function noteColResizeEnd() { document.removeEventListener("pointermove", noteColResizeMove); noteColResize = null; }
 function notePickCellPhoto(ti, ri, ci) { noteSyncDraft(); noteCellTarget = { ti, ri, ci }; const f = document.getElementById("noteCellFile"); if (f) f.click(); }
 async function handleNoteCellFile(input) {
   const f = input.files && input.files[0]; if (!f || !noteCellTarget) return;
@@ -1487,6 +1516,7 @@ async function saveNote() {
   const title = (titleEl ? titleEl.value : noteDraft.title).trim();
   const content = (contentEl ? contentEl.value : noteDraft.content).trim();
   const tables = JSON.parse(JSON.stringify(notePendingTables || []));
+  tables.forEach(t => noteTableWidths(t));
   const hasTableContent = tables.some(t => (t.rows || []).some(r => r.some(c => (noteCellText(c) || "").trim() || (c && c.photo))));
   const old = noteEditingId ? cache.notes.find(n => n.id === noteEditingId) : null;
   const existingCount = old ? noteAttachedPhotos(old.id).filter(ph => !notePhotosToDelete.has(ph.id)).length : 0;

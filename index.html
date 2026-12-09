@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TACHI FARM v2.34 - Quản Lý Nông Trại</title>
+<title>TACHI FARM v2.35 - Quản Lý Nông Trại</title>
 <style>
   :root{
     --green:#1f7a3d; --green-dark:#145c2b; --green-light:#e8f5ec;
@@ -93,7 +93,7 @@
 <body>
 <header>
   <span class="brand"><button id="menuBtn" onclick="toggleNav()" aria-label="Mở menu điều hướng">☰</button><h1>🌱 TACHI FARM</h1></span>
-  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.34 (27/11/2026)</span></span>
+  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.35 (09/12/2026)</span></span>
 </header>
 <div id="weatherBar" style="display:none;background:#dff0e4;border-bottom:1px solid var(--border);padding:8px 14px;font-size:13.5px;color:var(--green-dark)"></div>
 <div class="layout">
@@ -308,7 +308,7 @@ const MODULES = {
 /* ===== Giao diện & điều hướng ===== */
 const cache = { zones: [], crops: [], plantings: [], seasons: [], tasks: [], inventory: [], finances: [], care_logs: [], periods: [], stock_ins: [], photos: [], special_trees: [], harvests: [], stock_checks: [], workers: [], work_logs: [], worker_payments: [], notes: [] };
 let currentView = "dashboard";
-const APP_VERSION = "v2.34 (27/11/2026)";
+const APP_VERSION = "v2.35 (09/12/2026)";
 let editing = null; // {store, id}
 
 const VIEWS = [
@@ -1775,7 +1775,13 @@ async function removeItem(store, id) {
   if (!confirm("Xóa mục này? Thao tác không hoàn tác được, hãy chắc chắn đã có backup.")) return;
   if (store === "care_logs") {
     const rec = cache.care_logs.find(x => x.id === id);
-    if (rec && rec.status !== "Cần làm") for (const m of (rec.materials || [])) await adjustStock(m.item_id, Number(m.qty || 0));
+    if (rec && rec.status !== "Cần làm") {
+      for (const m of (rec.materials || [])) await adjustStock(m.item_id, Number(m.qty || 0));
+      if (rec.produced && rec.produced.added && Number(rec.produced.qty) > 0) {
+        const it = cache.inventory.find(i => !i.retired && searchKey(i.name || "") === searchKey(rec.produced.name || "") && (i.unit || "") === (rec.produced.unit || ""));
+        if (it) { it.quantity = Math.max(0, Number(it.quantity || 0) - Number(rec.produced.qty)); await FarmDB.put("inventory", { ...it }); }
+      }
+    }
   }
   if (store === "finances") {
     const rec = cache.finances.find(x => x.id === id);
@@ -1858,9 +1864,10 @@ function scopeText(l) {
   }
   const zs = careZoneIds(l);
   const names = zs.map(z => refName("zones", z)).join(", ");
-  if (l.crop_scope) return esc(l.crop_scope) + (zs.length > 1 ? " - Cả " + zs.length + " mảnh: " + names : " - " + names);
+  if (l.crop_scope) return esc(l.crop_scope) + (zs.length ? (zs.length > 1 ? " - Cả " + zs.length + " mảnh: " + names : " - " + names) : " (không gắn mảnh)");
   if (zs.length > 1) return "Cả " + zs.length + " mảnh: " + names;
-  return "Cả mảnh - " + (zs[0] ? refName("zones", zs[0]) : "");
+  if (zs.length === 1) return "Cả mảnh - " + refName("zones", zs[0]);
+  return "Không gắn mảnh đất";
 }
 // Bản ghi chăm sóc có thuộc về 1 hồ sơ trồng cụ thể không: trực tiếp qua planting_id,
 // hoặc gián tiếp qua loại cây áp dụng chung (crop_scope) ở nhiều mảnh có chứa mảnh của hồ sơ đó.
@@ -1881,7 +1888,7 @@ function setCareFilter(key, val) { careFilter[key] = val; if (key === "zone_id")
 function careRowHTML(l, planned) {
   return `<tr>
     <td style="white-space:nowrap">${fmtDate(l.date)}${planned && l.date && l.date < todayStr() ? ' <span class="tag over">Quá hạn</span>' : ""}</td>
-    <td><span class="tag">${esc(l.activity)}</span></td>
+    <td><span class="tag">${esc(l.activity)}</span>${l.produced && l.produced.name ? `<br><span class="note">🧪 Tạo ra: <b>${esc(l.produced.name)}</b>${l.produced.qty !== "" && l.produced.qty != null ? " - " + fmtNumInput(l.produced.qty) + " " + esc(l.produced.unit || "") : ""}</span>` : ""}</td>
     <td>${scopeText(l)}</td>
     <td>${(l.materials || []).length ? l.materials.map(m => { if (m.depre) return esc(m.name) + ': <span class="tag">Khấu hao</span>'; const pr = matPrice(m); return esc(m.name) + ": " + fmtNumInput(m.qty) + " " + esc(m.unit || "") + (m.qty_text ? " (" + esc(m.qty_text) + ")" : "") + (pr ? " - " + fmtMoney(m.qty * pr) : ""); }).join("<br>") : "-"}</td>
     <td>${Number(l.cost_amount || 0) ? fmtMoney(l.cost_amount) : "-"}</td>
@@ -2137,9 +2144,9 @@ function refreshCarePlantings(selected) {
   const zones = checkedCareZones();
   const cur = selected !== undefined ? selected : sel.value;
   if (!zones.length) {
-    sel.innerHTML = `<option value="">- Hãy tick chọn mảnh đất trước -</option>`;
+    sel.innerHTML = `<option value="">- Chăm sóc chung (không gắn mảnh đất) -</option>`;
     sel.value = "";
-    sel.disabled = true;
+    sel.disabled = false;
     return;
   }
   sel.disabled = false;
@@ -2162,24 +2169,40 @@ function openCareForm(preset, id, presetStatus) {
   document.getElementById("modalTitle").textContent = (id ? "Sửa" : "Ghi") + " chăm sóc";
   let initZones = careZoneIds(rec);
   if (!id && rec.planting_id) { const p = cache.plantings.find(x => x.id === rec.planting_id); if (p) initZones = [p.zone_id]; }
-  if (!id && !initZones.length && cache.zones.length) initZones = [cache.zones[0].id];
   const zoneChecks = cache.zones.map(z => `<label class="zone-check"><input type="checkbox" class="care-zone-cb" value="${z.id}" ${initZones.includes(z.id) ? "checked" : ""} onchange="refreshCarePlantings()">${esc(z.name)}</label>`).join("");
   const actList = CARE_ACTIVITIES.map(a => `<option value="${a}">`).join("");
   document.getElementById("modalForm").innerHTML = `
     <div class="field"><label>Ngày (mặc định hôm nay, sửa được nếu nhập bù)</label><input name="date" type="date" value="${esc(rec.date || todayStr())}" required></div>
     <div class="field"><label>Trạng thái</label><select name="status">${["Đã làm", "Cần làm"].map(x => `<option ${x === (rec.status || "Đã làm") ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-    <div class="field"><label>Mảnh đất * (tick chọn 1 hoặc nhiều mảnh)</label><div>${zoneChecks || '<span class="note">Chưa có mảnh đất nào, hãy tạo mảnh đất trước.</span>'}</div>
-      <p class="note">Cùng làm 1 việc ở nhiều mảnh trong 1 ngày thì tick hết các mảnh đó, ghi 1 lần là đủ. Số lượng vật tư và chi phí khác bạn nhập là TỔNG cho tất cả các mảnh đã chọn, kho chỉ trừ 1 lần.</p></div>
+    <div class="field"><label>Mảnh đất (không bắt buộc - để trống nếu việc này không gắn với mảnh nào)</label><div>${zoneChecks || '<span class="note">Chưa có mảnh đất nào, hãy tạo mảnh đất trước.</span>'}</div>
+      <p class="note">Cùng làm 1 việc ở nhiều mảnh trong 1 ngày thì tick hết các mảnh đó, ghi 1 lần là đủ. Số lượng vật tư và chi phí khác bạn nhập là TỔNG cho tất cả các mảnh đã chọn, kho chỉ trừ 1 lần. Để trống nếu việc này không gắn với mảnh đất nào (VD: pha thuốc, chuẩn bị vật tư).</p></div>
     <div class="field"><label>Áp dụng cho</label><select name="planting_id" id="carePlanting"></select></div>
     <div class="field"><label>Loại việc * (gõ tự do hoặc chọn gợi ý)</label><input name="activity" list="actList" value="${esc(rec.activity || "")}" placeholder="VD: Phun thuốc bệnh" required><datalist id="actList">${actList}</datalist></div>
     <div class="field"><label>Vật tư dùng (gõ tên để tìm trong kho, bấm vào gợi ý để chọn; chỉ trừ kho khi trạng thái là Đã làm. Ô số lượng nhập được phân số 1/2, 1/4 hoặc theo trọng lượng 50ml, 200g nếu vật tư đã khai trọng lượng gói. Món không đếm được như dụng cụ, thùng dùng dần thì chọn "Khấu hao")</label><div id="matList"></div>
       <button type="button" class="btn small secondary" onclick="addMatRow(null, true)">+ Thêm vật tư</button></div>
     <div class="field"><label>Chi phí khác (tiền công, xăng dầu... tính bằng tiền)</label><input name="cost_amount" type="text" inputmode="decimal" data-money="1" value="${fmtNumInput(rec.cost_amount ?? "")}" placeholder="0"></div>
+    <div class="field"><label>Sản phẩm tạo ra (không bắt buộc - VD: pha thuốc ra dung dịch mới, ủ phân ra phân hữu cơ)</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input name="prod_name" type="text" placeholder="Tên sản phẩm mới" value="${esc((rec.produced && rec.produced.name) || "")}" style="flex:2;min-width:140px">
+        <input name="prod_qty" type="text" inputmode="decimal" placeholder="Số lượng" value="${fmtNumInput((rec.produced && rec.produced.qty) ?? "")}" style="flex:1;min-width:70px">
+        <input name="prod_unit" type="text" placeholder="Đơn vị (lít, kg, chai...)" value="${esc((rec.produced && rec.produced.unit) || "")}" style="flex:1;min-width:90px">
+        <select name="prod_category" style="flex:1;min-width:100px">${["Thuốc", "Phân bón", "Giống", "Thức ăn", "Dụng cụ", "Khác"].map(c => `<option ${c === ((rec.produced && rec.produced.category) || "Thuốc") ? "selected" : ""}>${c}</option>`).join("")}</select>
+      </div>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:6px;font-weight:400"><input name="prod_to_stock" type="checkbox" ${!(rec.produced && rec.produced.added) ? "checked" : ""} ${(rec.produced && rec.produced.added) ? "disabled" : ""}> Đồng thời nhập sản phẩm này vào Kho vật tư</label>
+      ${(rec.produced && rec.produced.added) ? `<p class="note">Sản phẩm này đã nhập vào kho rồi, sửa tên/số lượng ở đây không tự đổi tồn kho (đổi thẳng trong Kho vật tư).</p>` : `<p class="note">Chỉ nhập kho khi trạng thái là Đã làm. Nếu tên + đơn vị trùng với món đã có trong kho thì cộng thêm số lượng vào món đó, không tạo món mới.</p>`}</div>
     <div class="field"><label>Ghi chú</label><textarea name="notes" rows="2" placeholder="VD: Phun ngừa nấm, trời nắng ráo...">${esc(rec.notes || "")}</textarea></div>`;
   (rec.materials || []).forEach(m => addMatRow(m));
   if (!id && !(rec.materials || []).length) addMatRow(null, false);
   refreshCarePlantings(rec.planting_id || (rec.crop_scope ? "crop:" + rec.crop_scope : ""));
   overlay.classList.add("open");
+}
+async function addProducedToStock(prod, careRec) {
+  const qty = Number(prod.qty || 0); if (!qty || !prod.name) return false;
+  const key = searchKey(prod.name);
+  const it = cache.inventory.find(i => !i.retired && searchKey(i.name || "") === key && (i.unit || "") === (prod.unit || ""));
+  if (it) { it.quantity = Number(it.quantity || 0) + qty; await FarmDB.put("inventory", { ...it }); }
+  else await FarmDB.put("inventory", { name: prod.name, category: prod.category || "Thuốc", quantity: qty, unit: prod.unit || "", unit_price: 0, min_stock: 0, notes: "Tạo ra từ chăm sóc ngày " + fmtDate(careRec.date) + " (" + (careRec.activity || "") + ")", ingredients: "", pack_qty: "", pack_unit: "" });
+  return true;
 }
 async function markCareDone(id) {
   const rec = cache.care_logs.find(x => x.id === id); if (!rec) return;
@@ -2189,6 +2212,7 @@ async function markCareDone(id) {
   if (warns.length && !confirm("Cảnh báo tồn kho:\n" + warns.join("\n") + "\n\nVẫn đánh dấu đã làm? Tồn kho sẽ bị âm.")) return;
   for (const m of mats) await adjustStock(m.item_id, -Number(m.qty || 0));
   rec.status = "Đã làm";
+  if (rec.produced && rec.produced.name && !rec.produced.added) { if (await addProducedToStock(rec.produced, rec)) rec.produced.added = true; }
   await FarmDB.put("care_logs", { ...rec });
   render();
 }
@@ -2230,7 +2254,6 @@ async function saveCare() {
     data.zone_ids = checkedCareZones();
     data.zone_id = data.zone_ids[0] || "";
   }
-  if (!data.zone_ids || !data.zone_ids.length) { alert("Hãy tạo mảnh đất và tick chọn ít nhất 1 mảnh."); return; }
   const mats = [];
   const badRows = [];
   document.querySelectorAll(".mat-row").forEach(r => {
@@ -2263,6 +2286,15 @@ async function saveCare() {
   if (oldWasDone) for (const om of (old.materials || [])) await adjustStock(om.item_id, Number(om.qty || 0));
   if (newIsDone) for (const m of mats) await adjustStock(m.item_id, -Number(m.qty || 0));
   data.materials = mats;
+  // Sản phẩm tạo ra: ghi vào bản ghi; nhập kho 1 lần duy nhất khi việc đã làm xong.
+  const prodName = String(fd.get("prod_name") || "").trim();
+  const prodQtyRaw = String(fd.get("prod_qty") || "").trim();
+  const prodQty = prodQtyRaw ? parseVN(prodQtyRaw) : "";
+  const oldProd = (old && old.produced) || null;
+  if (prodName) {
+    data.produced = { name: prodName, qty: prodQty === "" ? "" : Number(prodQty), unit: String(fd.get("prod_unit") || "").trim(), category: fd.get("prod_category") || "Thuốc", added: !!(oldProd && oldProd.added) };
+    if (newIsDone && !data.produced.added && fd.get("prod_to_stock") && await addProducedToStock(data.produced, data)) data.produced.added = true;
+  } else data.produced = null;
   await FarmDB.put("care_logs", data);
   closeForm(); render();
 }
@@ -2686,7 +2718,7 @@ const REMOTE_COLS = {
   zones: ["name", "location", "area", "unit", "status", "notes"],
   crops: ["name", "group", "unit", "notes"],
   plantings: ["zone_id", "crop_name", "variety", "quantity", "planting_text", "planting_sort", "status", "notes"],
-  care_logs: ["date", "status", "scope", "planting_id", "zone_id", "zone_ids", "crop_scope", "activity", "materials", "cost_amount", "notes"],
+  care_logs: ["date", "status", "scope", "planting_id", "zone_id", "zone_ids", "crop_scope", "activity", "materials", "cost_amount", "notes", "produced"],
   inventory: ["name", "category", "quantity", "unit", "unit_price", "min_stock", "ingredients", "notes", "pack_qty", "pack_unit", "retired", "retired_at", "retire_reason"],
   stock_ins: ["item_id", "date", "qty", "price", "total", "notes", "finance_id"],
   finances: ["date", "type", "category", "content", "amount", "zone_id", "planting_id", "notes", "is_stock_purchase", "stock_in_id", "is_harvest_sale", "harvest_id", "is_depre_writeoff", "item_id", "is_stock_check_loss", "stock_check_id", "is_worker_payment", "payment_id"],
@@ -2712,6 +2744,9 @@ function toRemote(store, rec) {
   if (store === "finances" && !r.notes && rec.note) r.notes = rec.note;
   if (store === "care_logs" && !Array.isArray(r.materials)) r.materials = [];
   if (store === "care_logs" && !Array.isArray(r.zone_ids)) r.zone_ids = r.zone_id ? [r.zone_id] : [];
+  // Cột produced chỉ gửi khi bản ghi thật sự có sản phẩm tạo ra: máy chủ chưa chạy SQL
+  // thêm cột thì các bản ghi cũ vẫn đồng bộ bình thường, không bị kẹt hàng đợi (v2.35).
+  if (store === "care_logs" && (rec.produced == null || !rec.produced.name)) delete r.produced;
   return r;
 }
 function fromRemote(store, row) {

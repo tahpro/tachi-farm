@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TACHI FARM v2.35 - Quản Lý Nông Trại</title>
+<title>TACHI FARM v2.36 - Quản Lý Nông Trại</title>
 <style>
   :root{
     --green:#1f7a3d; --green-dark:#145c2b; --green-light:#e8f5ec;
@@ -93,7 +93,7 @@
 <body>
 <header>
   <span class="brand"><button id="menuBtn" onclick="toggleNav()" aria-label="Mở menu điều hướng">☰</button><h1>🌱 TACHI FARM</h1></span>
-  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.35 (09/12/2026)</span></span>
+  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.36 (10/12/2026)</span></span>
 </header>
 <div id="weatherBar" style="display:none;background:#dff0e4;border-bottom:1px solid var(--border);padding:8px 14px;font-size:13.5px;color:var(--green-dark)"></div>
 <div class="layout">
@@ -308,7 +308,7 @@ const MODULES = {
 /* ===== Giao diện & điều hướng ===== */
 const cache = { zones: [], crops: [], plantings: [], seasons: [], tasks: [], inventory: [], finances: [], care_logs: [], periods: [], stock_ins: [], photos: [], special_trees: [], harvests: [], stock_checks: [], workers: [], work_logs: [], worker_payments: [], notes: [] };
 let currentView = "dashboard";
-const APP_VERSION = "v2.35 (09/12/2026)";
+const APP_VERSION = "v2.36 (10/12/2026)";
 let editing = null; // {store, id}
 
 const VIEWS = [
@@ -894,8 +894,8 @@ function packTotal(r) {
 function invThumb(r) {
   const ph = cache.photos.filter(p => p.link_type === "inventory" && p.link_id === r.id && p.image)
     .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.created_at || "").localeCompare(b.created_at || ""))[0];
-  if (ph) return `<img src="${ph.image}" alt="" title="Ảnh của vật tư - bấm để xem và thêm ảnh" onclick="openPhotos('inventory','${r.id}')" style="width:48px;height:48px;object-fit:cover;border-radius:10px;border:1px solid var(--border);cursor:pointer;flex:none">`;
-  return `<span title="Chưa có ảnh - bấm để chụp/thêm ảnh cho vật tư này" onclick="openPhotos('inventory','${r.id}')" style="width:48px;height:48px;border-radius:10px;border:1px dashed var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer;flex:none;background:#fafcfa">📷</span>`;
+  if (ph) return `<img src="${ph.image}" alt="" title="Ảnh của vật tư - bấm để xem và thêm ảnh" onclick="event.stopPropagation(); openPhotos('inventory','${r.id}')" style="width:48px;height:48px;object-fit:cover;border-radius:10px;border:1px solid var(--border);cursor:pointer;flex:none">`;
+  return `<span title="Chưa có ảnh - bấm để chụp/thêm ảnh cho vật tư này" onclick="event.stopPropagation(); openPhotos('inventory','${r.id}')" style="width:48px;height:48px;border-radius:10px;border:1px dashed var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:20px;cursor:pointer;flex:none;background:#fafcfa">📷</span>`;
 }
 function toggleStockHist() { stockHistExpanded = !stockHistExpanded; render(); }
 // Nội dung file CSV lịch sử nhập kho (để xuất ra xem/lưu ngoài app)
@@ -942,13 +942,13 @@ function renderInventory() {
     let head = "";
     if (b !== lastBucket) { lastBucket = b; const st = bucketStats[b]; const wTxt = (st.kg ? " - tổng lượng " + fmtNumInput(Math.round(st.kg * 100) / 100) + " kg" : "") + (st.lit ? (st.kg ? " + " : " - tổng lượng ") + fmtNumInput(Math.round(st.lit * 100) / 100) + " lít" : ""); head = `<tr class="inv-group" data-group="${esc(b)}"><td colspan="7">${INV_CAT_ICONS[b] || "📦"} ${esc(b)} <span class="note">(${st.count} vật tư - giá trị tồn ${fmtMoney(st.value)}${wTxt})</span></td></tr>`; }
     const pt = packTotal(r);
-    return head + `<tr data-search="${esc(searchKey(r.name + " " + (r.category || "") + " " + (r.ingredients || "")))}" data-cat="${esc(b)}">
+    return head + `<tr data-search="${esc(searchKey(r.name + " " + (r.category || "") + " " + (r.ingredients || "")))}" data-cat="${esc(b)}" onclick="viewInventoryItem('${r.id}')" style="cursor:pointer" title="Bấm để xem đầy đủ thông tin vật tư">
     <td><div style="display:flex;gap:10px;align-items:flex-start">${invThumb(r)}<div><b>${esc(r.name)}</b>${r.retired ? ' <span class="tag">' + (r.retire_reason === "Bị hỏng" ? "Đã hỏng - thanh lý" : "Đã dùng hết") + '</span>' : ""}${r.ingredients ? `<br><span class="note">${esc(r.ingredients)}</span>` : ""}</div></div></td><td>${esc(r.category || "")}</td>
     <td>${r.quantity} ${esc(r.unit || "")}${pt ? `<br><span class="note">≈ ${pt.text} (mỗi ${esc(r.unit || "đơn vị")} ${fmtNumInput(r.pack_qty)} ${esc(r.pack_unit || "kg")})</span>` : ""}</td>
     <td>${r.unit_price ? Number(r.unit_price).toLocaleString("vi-VN") + " đ" : "-"}</td>
     <td>${fmtMoney(Number(r.quantity || 0) * Number(r.unit_price || 0))}</td>
     <td>${(r.min_stock !== "" && r.min_stock != null && Number(r.quantity) <= Number(r.min_stock)) ? "⚠️ Sắp hết" : "-"}</td>
-    <td><div class="actions">
+    <td><div class="actions" onclick="event.stopPropagation()">
       ${r.retired ? "" : `<button class="btn small" onclick="openStockIn('${r.id}')">Nhập kho</button>
       <button class="btn small secondary" onclick="openDepreForm('${r.id}')">Khấu hao</button>`}
       <button class="btn small secondary" onclick="openForm('inventory','${r.id}')">Sửa</button>
@@ -990,7 +990,7 @@ function renderInventory() {
       <tr><th class="sortable" title="Bấm để sắp xếp: tăng dần - giảm dần - tắt" onclick="setInventorySort('name')"><span class="th-in">Vật tư ${sortInd("name")}</span></th><th>Nhóm</th><th class="sortable" title="Bấm để sắp xếp: tăng dần - giảm dần - tắt" onclick="setInventorySort('quantity')"><span class="th-in">Tồn kho ${sortInd("quantity")}</span></th><th class="sortable" title="Bấm để sắp xếp: tăng dần - giảm dần - tắt" onclick="setInventorySort('unit_price')"><span class="th-in">Đơn giá ${sortInd("unit_price")}</span></th><th class="sortable" title="Bấm để sắp xếp: tăng dần - giảm dần - tắt" onclick="setInventorySort('value')"><span class="th-in">Giá trị tồn ${sortInd("value")}</span></th><th>Cảnh báo</th><th></th></tr><tbody id="invTableBody">${body}
       <tr id="invNoResult" style="display:none"><td colspan="7" style="text-align:center;color:var(--muted);padding:18px">Không tìm thấy vật tư nào khớp. Thử gõ ngắn lại hoặc bỏ dấu.</td></tr></tbody>
     </table></div>
-    <p class="note">Mua vật tư về thì bấm "Nhập kho": app cộng tồn, tự tính lại đơn giá bình quân, và tự ghi 1 khoản chi vào Thu chi. Sửa vật tư dùng để sửa tên, đơn vị, mức cảnh báo hoặc chỉnh tay số tồn/đơn giá khi kiểm kê. Bấm vào tiêu đề cột Vật tư / Tồn kho / Đơn giá / Giá trị tồn để sắp xếp: bấm lần 1 tăng dần, lần 2 giảm dần, lần 3 tắt sắp xếp về mặc định.</p></div>
+    <p class="note">Bấm vào 1 dòng vật tư để xem đầy đủ thông tin (ảnh, thành phần, giá trị tồn, lịch sử nhập kho) mà không cần bấm Sửa. Mua vật tư về thì bấm "Nhập kho": app cộng tồn, tự tính lại đơn giá bình quân, và tự ghi 1 khoản chi vào Thu chi. Sửa vật tư dùng để sửa tên, đơn vị, mức cảnh báo hoặc chỉnh tay số tồn/đơn giá khi kiểm kê. Bấm vào tiêu đề cột Vật tư / Tồn kho / Đơn giá / Giá trị tồn để sắp xếp: bấm lần 1 tăng dần, lần 2 giảm dần, lần 3 tắt sắp xếp về mặc định.</p></div>
     <div class="card"><h2>🧾 Lịch sử nhập kho (${hist.length} lần nhập)</h2><div class="table-wrap"><table>
       <tr><th>Ngày</th><th>Vật tư</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th><th>Ghi chú</th><th></th></tr><tbody id="stockHistBody">${histRows}</tbody>
     </table></div>${histBtns}
@@ -1299,6 +1299,40 @@ function viewStockCheck(id) {
     <div class="table-wrap"><table><tr><th>Vật tư</th><th>Sổ sách</th><th>Đếm thực tế</th><th>Chênh lệch</th><th>Giá trị lệch</th></tr>${rows}</table></div>
     <p style="margin-top:10px">Tổng hao hụt: <b>${fmtMoney(chk.loss_value || 0)}</b>${chk.loss_value ? ' (đã ghi chi "Kiểm kho" ở Thu chi)' : ""} - Tổng thừa: <b>${fmtMoney(chk.surplus_value || 0)}</b></p>
     <p class="note">Màn hình này chỉ để xem lại, bấm Hủy để đóng.</p>`;
+  overlay.classList.add("open");
+}
+// Xem chi tiết vật tư (v2.36): bấm vào 1 dòng trong Kho vật tư là mở bảng này, không cần bấm Sửa.
+// Chỉ đọc, nút Lưu của form chung không làm gì khi editing = null (đã chặn ở btnSave).
+function viewInventoryItem(id) {
+  const it = cache.inventory.find(x => x.id === id); if (!it) return;
+  editing = null;
+  document.getElementById("modalTitle").textContent = "📦 " + (it.name || "Vật tư");
+  const pt = packTotal(it);
+  const photos = cache.photos.filter(p => p.link_type === "inventory" && p.link_id === id && p.image)
+    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.created_at || "").localeCompare(b.created_at || ""));
+  const ins = [...cache.stock_ins].filter(h => h.item_id === id)
+    .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.created_at || "").localeCompare(b.created_at || "")).slice(0, 5);
+  const low = it.min_stock !== "" && it.min_stock != null && Number(it.quantity) <= Number(it.min_stock);
+  document.getElementById("modalForm").innerHTML = `
+    ${photos.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${photos.map(p => `<a href="${p.image}" target="_blank" title="Bấm để xem ảnh lớn"><img src="${p.image}" style="width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--border)" loading="lazy"></a>`).join("")}</div>` : `<p class="note">Chưa có ảnh. Bấm nút "📷 Ảnh" bên dưới để chụp/thêm ảnh cho vật tư này.</p>`}
+    <div class="table-wrap"><table>
+      <tr><td style="width:130px"><b>Nhóm</b></td><td>${esc(it.category || "-")}</td></tr>
+      <tr><td><b>Tồn kho</b></td><td><b>${it.quantity} ${esc(it.unit || "")}</b>${pt ? ` (≈ ${pt.text})` : ""}${low ? ` <span style="color:var(--danger);font-weight:600">⚠️ Sắp hết (mức cảnh báo ${it.min_stock})</span>` : ""}</td></tr>
+      <tr><td><b>Trọng lượng gói</b></td><td>${it.pack_qty ? fmtNumInput(it.pack_qty) + " " + esc(it.pack_unit || "kg") + " / " + esc(it.unit || "đơn vị") : "-"}</td></tr>
+      <tr><td><b>Đơn giá</b></td><td>${it.unit_price ? Number(it.unit_price).toLocaleString("vi-VN") + " đ" : "-"}</td></tr>
+      <tr><td><b>Giá trị tồn</b></td><td><b>${fmtMoney(Number(it.quantity || 0) * Number(it.unit_price || 0))}</b></td></tr>
+      <tr><td><b>Tồn tối thiểu</b></td><td>${it.min_stock !== "" && it.min_stock != null ? it.min_stock + " " + esc(it.unit || "") : "-"}</td></tr>
+      <tr><td><b>Thành phần</b></td><td>${it.ingredients ? `<span style="white-space:pre-wrap">${esc(it.ingredients)}</span>` : "-"}</td></tr>
+      <tr><td><b>Ghi chú</b></td><td>${it.notes ? `<span style="white-space:pre-wrap">${esc(it.notes)}</span>` : "-"}</td></tr>
+      ${it.retired ? `<tr><td><b>Trạng thái</b></td><td><span class="tag">${it.retire_reason === "Bị hỏng" ? "Đã hỏng - thanh lý" : "Đã dùng hết"}</span></td></tr>` : ""}
+    </table></div>
+    ${ins.length ? `<h3 style="margin:14px 0 6px">🧾 Nhập kho gần đây</h3><div class="table-wrap"><table><tr><th>Ngày</th><th>Số lượng</th><th>Đơn giá</th><th>Thành tiền</th></tr>${ins.map(h => `<tr><td>${fmtDate(h.date)}</td><td>${h.qty}</td><td>${Number(h.unit_price || 0).toLocaleString("vi-VN")} đ</td><td>${fmtMoney(h.total || 0)}</td></tr>`).join("")}</table></div>` : ""}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+      <button class="btn" onclick="closeForm(); openForm('inventory','${it.id}')">✏️ Sửa</button>
+      <button class="btn secondary" onclick="closeForm(); openPhotos('inventory','${it.id}')">📷 Ảnh</button>
+      <button class="btn secondary" onclick="closeForm(); showSimilarProducts('${it.id}')">🔍 Tương tự</button>
+    </div>
+    <p class="note" style="margin-top:10px">Màn hình này chỉ để xem. Muốn sửa thì bấm "✏️ Sửa", bấm Hủy (hoặc bấm ra ngoài) để đóng.</p>`;
   overlay.classList.add("open");
 }
 async function deleteStockCheck(id) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TACHI FARM v2.36 - Quản Lý Nông Trại</title>
+<title>TACHI FARM v2.37 - Quản Lý Nông Trại</title>
 <style>
   :root{
     --green:#1f7a3d; --green-dark:#145c2b; --green-light:#e8f5ec;
@@ -93,7 +93,7 @@
 <body>
 <header>
   <span class="brand"><button id="menuBtn" onclick="toggleNav()" aria-label="Mở menu điều hướng">☰</button><h1>🌱 TACHI FARM</h1></span>
-  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.36 (10/12/2026)</span></span>
+  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.37 (15/12/2026)</span></span>
 </header>
 <div id="weatherBar" style="display:none;background:#dff0e4;border-bottom:1px solid var(--border);padding:8px 14px;font-size:13.5px;color:var(--green-dark)"></div>
 <div class="layout">
@@ -308,7 +308,7 @@ const MODULES = {
 /* ===== Giao diện & điều hướng ===== */
 const cache = { zones: [], crops: [], plantings: [], seasons: [], tasks: [], inventory: [], finances: [], care_logs: [], periods: [], stock_ins: [], photos: [], special_trees: [], harvests: [], stock_checks: [], workers: [], work_logs: [], worker_payments: [], notes: [] };
 let currentView = "dashboard";
-const APP_VERSION = "v2.36 (10/12/2026)";
+const APP_VERSION = "v2.37 (15/12/2026)";
 let editing = null; // {store, id}
 
 const VIEWS = [
@@ -2778,6 +2778,11 @@ function toRemote(store, rec) {
   if (store === "finances" && !r.notes && rec.note) r.notes = rec.note;
   if (store === "care_logs" && !Array.isArray(r.materials)) r.materials = [];
   if (store === "care_logs" && !Array.isArray(r.zone_ids)) r.zone_ids = r.zone_id ? [r.zone_id] : [];
+  // Cột tables của notes và items của stock_checks trên server là NOT NULL: ghi chú cũ tạo trước
+  // v2.34 không có trường tables, nếu gửi null thì server từ chối và hàng đợi đồng bộ kẹt cứng
+  // ở bản ghi đó (lỗi Bao gặp 15/12/2026 khi đăng nhập trên bản web). Luôn gửi mảng, rỗng cũng được.
+  if (store === "notes" && !Array.isArray(r.tables)) r.tables = [];
+  if (store === "stock_checks" && !Array.isArray(r.items)) r.items = [];
   // Cột produced chỉ gửi khi bản ghi thật sự có sản phẩm tạo ra: máy chủ chưa chạy SQL
   // thêm cột thì các bản ghi cũ vẫn đồng bộ bình thường, không bị kẹt hàng đợi (v2.35).
   if (store === "care_logs" && (rec.produced == null || !rec.produced.name)) delete r.produced;

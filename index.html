@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TACHI FARM v2.37 - Quản Lý Nông Trại</title>
+<title>TACHI FARM v2.38 - Quản Lý Nông Trại</title>
 <style>
   :root{
     --green:#1f7a3d; --green-dark:#145c2b; --green-light:#e8f5ec;
@@ -93,7 +93,7 @@
 <body>
 <header>
   <span class="brand"><button id="menuBtn" onclick="toggleNav()" aria-label="Mở menu điều hướng">☰</button><h1>🌱 TACHI FARM</h1></span>
-  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.37 (15/12/2026)</span></span>
+  <span><span class="badge" id="syncStatus">☁ Chưa kết nối online</span> <span class="badge" id="appBadge">v2.38 (15/12/2026)</span></span>
 </header>
 <div id="weatherBar" style="display:none;background:#dff0e4;border-bottom:1px solid var(--border);padding:8px 14px;font-size:13.5px;color:var(--green-dark)"></div>
 <div class="layout">
@@ -308,7 +308,7 @@ const MODULES = {
 /* ===== Giao diện & điều hướng ===== */
 const cache = { zones: [], crops: [], plantings: [], seasons: [], tasks: [], inventory: [], finances: [], care_logs: [], periods: [], stock_ins: [], photos: [], special_trees: [], harvests: [], stock_checks: [], workers: [], work_logs: [], worker_payments: [], notes: [] };
 let currentView = "dashboard";
-const APP_VERSION = "v2.37 (15/12/2026)";
+const APP_VERSION = "v2.38 (15/12/2026)";
 let editing = null; // {store, id}
 
 const VIEWS = [
@@ -1611,9 +1611,9 @@ function renderData() {
       <p class="note">Muốn xem thử giao diện có dữ liệu trông thế nào? Thêm bộ dữ liệu mẫu tổng hợp (trồng trọt + chăn nuôi), không thích thì xóa tay từng mục hoặc nhập backup trống đè lên.</p><br>
       <button class="btn secondary" onclick="seedDemo()">Thêm dữ liệu mẫu</button>
     </div>
-    <div class="card"><h2>Nguy hiểm</h2>
-      <p class="note">Xóa toàn bộ dữ liệu trên máy này. Nên xuất backup trước.</p><br>
-      <button class="btn danger" onclick="wipeAll()">Xóa toàn bộ dữ liệu</button>
+    <div class="card"><h2>⚠️ Xóa dữ liệu trên máy này</h2>
+      <p class="note">Dùng khi không muốn máy này còn giữ dữ liệu nữa (ví dụ đổi máy, cho người khác dùng máy). App sẽ đăng xuất, xóa dữ liệu nông trại trong máy và xóa cấu hình cloud + khóa AI đã lưu trên máy. <b>Dữ liệu trên server và các máy khác không bị ảnh hưởng.</b> Sau này đăng nhập lại trên máy này thì dữ liệu tự tải xuống lại. Nên xuất backup trước cho chắc.</p><br>
+      <button class="btn danger" onclick="wipeThisDevice()">Xóa dữ liệu trên máy này</button>
     </div>`;
 }
 
@@ -1854,7 +1854,26 @@ document.getElementById("fileImport").addEventListener("change", async e => {
   } catch { alert("File không đúng định dạng backup của app."); }
   e.target.value = "";
 });
-async function wipeAll() { if (!confirm("Xóa TOÀN BỘ dữ liệu? Không hoàn tác được.")) return; await FarmDB.clearAll(); go("dashboard"); }
+// Xóa dữ liệu trên máy này (v2.38): đăng xuất + dọn hàng đợi đồng bộ + xóa dữ liệu trong máy +
+// xóa cấu hình/khóa lưu trên máy. KHÔNG gửi lệnh xóa lên server nên máy khác không bị ảnh hưởng.
+// Thứ tự quan trọng: phải đăng xuất và dọn hàng đợi TRƯỚC khi xóa, nếu không lần đồng bộ sau
+// sẽ đẩy lệnh xóa lên server hoặc tải dữ liệu về lại máy này.
+async function wipeThisDevice() {
+  const pending = getQueue().length;
+  if (pending && !confirm("Còn " + pending + " thay đổi trên máy này CHƯA đồng bộ lên server.\n\nNếu xóa bây giờ, " + pending + " thay đổi đó sẽ MẤT HẲN (máy khác không có). Nên bấm Hủy, bấm \"Đồng bộ ngay\" ở thẻ Tài khoản cho xong trước, rồi mới xóa.\n\nVẫn xóa và chấp nhận mất " + pending + " thay đổi đó?")) return;
+  if (!confirm("Xóa toàn bộ dữ liệu TACHI FARM trên MÁY NÀY?\n\nApp sẽ: đăng xuất tài khoản, xóa dữ liệu nông trại trong máy, xóa cấu hình cloud và khóa AI đã lưu trên máy.\n\nDữ liệu trên server và các máy khác KHÔNG bị ảnh hưởng. Sau này đăng nhập lại trên máy này thì dữ liệu tự tải xuống lại.\n\nNên xuất backup trước nếu chưa chắc. Tiếp tục?")) return;
+  Cloud.signOut();
+  setQueue([]);
+  for (const k of ["tachi_cloud", "tachi_ai_key", "tachi_groq_key", "tachi_weather_locs", "tachi_weather_sel", "tachi_weather_loc", "tachi_weather_cache", "tachi_weather_full", "tachi_ai_chat"]) localStorage.removeItem(k);
+  Object.keys(localStorage).filter(k => k.startsWith("tachi_synced_")).forEach(k => localStorage.removeItem(k));
+  aiChatMsgs = [];
+  await FarmDB.clearAll();
+  await reload();
+  setSyncStatus();
+  if (typeof initWeather === "function") initWeather();
+  go("dashboard");
+  alert("Đã xóa dữ liệu trên máy này. Dữ liệu trên server và các máy khác vẫn nguyên. Muốn dùng lại trên máy này thì vào mục Dữ liệu, nhập lại cấu hình cloud và đăng nhập.");
+}
 
 /* ===== Dữ liệu mẫu (tùy chọn, chỉ thêm khi người dùng bấm) ===== */
 async function seedDemo() {
